@@ -37,4 +37,33 @@ function converterUnidade(quantidade, deUnidade, paraUnidade) {
     return emBase / destino.fator;
 }
 
-module.exports = { converterUnidade, FATORES };
+/**
+ * Converte a quantidade colhida ('CX' ou 'KG') para caixas equivalentes e quilos usando o pesoCaixaKg da Cultura.
+ */
+function converterColheita(quantidade, unMedida = 'CX', pesoCaixaKg = 20) {
+    const qtd = Number(quantidade);
+    const pesoCaixa = Number(pesoCaixaKg);
+    if (Number.isNaN(qtd) || qtd <= 0) {
+        throw new Error('Quantidade colhida deve ser maior que zero.');
+    }
+    if (Number.isNaN(pesoCaixa) || pesoCaixa <= 0) {
+        throw new Error('Peso da caixa (pesoCaixaKg) da cultura deve ser maior que zero.');
+    }
+
+    if (unMedida === 'CX') {
+        return {
+            caixasEquivalentes: Number(qtd.toFixed(2)),
+            pesoKg: Number((qtd * pesoCaixa).toFixed(2))
+        };
+    }
+    if (unMedida === 'KG') {
+        return {
+            caixasEquivalentes: Number((qtd / pesoCaixa).toFixed(2)),
+            pesoKg: Number(qtd.toFixed(2))
+        };
+    }
+
+    throw new Error(`Unidade de colheita inválida: ${unMedida}. Use apenas CX ou KG.`);
+}
+
+module.exports = { converterUnidade, converterColheita, FATORES };

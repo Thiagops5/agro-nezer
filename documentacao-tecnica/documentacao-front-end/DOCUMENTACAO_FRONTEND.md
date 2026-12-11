@@ -12,7 +12,7 @@
   - [2.1.2. Controle de Sessão, Refresh Token e Proteção de Rotas (`proxy.ts`)](#2-1-2-sessao-rotas)
 - [2.2. Lógicas de Campo (Mobile-First e Offline)](#2-2-logicas-campo)
   - [2.2.1. Alerta Sanitário Reativo no `<select>` e Termo de Ciência Obrigatório](#2-2-1-alerta-sanitario)
-  - [2.2.2. Fila Offline (`localStorage`), Câmera Traseira e GPS](#2-2-2-offline-camera-gps)
+  - [2.2.2. Fila Offline (`IndexedDB` + Compressão), Câmera Traseira e GPS](#2-2-2-offline-camera-gps)
 
 ---
 
@@ -81,9 +81,15 @@ Na tela de **Nova Colheita (`/dashboard/colheitas`)**:
 4. Na tabela do Admin, colheitas registradas nessas condições recebem destaque visual em vermelho (`ALERTA SANITÁRIO`).
 
 <a id="2-2-2-offline-camera-gps"></a>
-### 2.2.2. Fila Offline (`localStorage`), Câmera Traseira e GPS
+### 2.2.2. Fila Offline (`IndexedDB` + Compressão de Foto), Câmera Traseira e GPS
 
-* **Câmera Traseira Nativa:** Os inputs de foto em `AplicacaoForm.tsx` e `ColheitaForm.tsx` usam `accept="image/*" capture="environment" required` para abrir direto a câmera traseira do celular.
-* **GPS Automático:** Um `useEffect` aciona `navigator.geolocation.getCurrentPosition` ao abrir o formulário e preenche `latitude` e `longitude` automaticamente.
-* **Fila Offline (`localStorage`):** Sempre que há internet, a lista de talhões e insumos é salva no `localStorage`. Se `navigator.onLine === false` na hora do envio, o registro fica salvo na fila local `fila_offline` e um banner no topo permite sincronizar tudo assim que o sinal voltar.
+* **Câmera Traseira Nativa (Obrigatória Online e Offline):** Os inputs de foto em `AplicacaoForm.tsx` e `ColheitaForm.tsx` usam `accept="image/*" capture="environment" required` para abrir direto a câmera traseira do celular (sem acesso à galeria). A foto nunca é opcional no modo offline para evitar brechas de fraude.
+* **Por que `IndexedDB` (com `Dexie.js`) no lugar de `localStorage` para a fila:** O `localStorage` tem limite de ~5 MB e trava a interface ao gravar imagens grandes; no campo, os usuários podem ficar sem sinal ~90% do tempo e acumular várias fotos. O **IndexedDB** suporta grande volume de dados binários (`Blob`/WebP) de forma assíncrona no navegador. (O `localStorage` pode ficar restrito apenas a preferências leves, enquanto registros pendentes + fotos ficam no IndexedDB.)
+* **Compressão antes de salvar no dispositivo:** Antes de gravar o registro no IndexedDB, a imagem passa por compressão no próprio navegador (`<canvas>` ou `browser-image-compression`, convertendo para WebP ~100–150 KB, largura máxima ~1280px) para economizar espaço e acelerar o envio posterior sem perder legibilidade da foto e do carimbo.
+* **Carimbo (Data/Hora e GPS) no momento do clique:** Um `useEffect` aciona `navigator.geolocation.getCurrentPosition` ao abrir o formulário. **Regra crítica:** a data/hora exata da ação (`dataAplicacao` / `dataColheita`) e as coordenadas (`latitude` / `longitude`) são gravadas dentro do registro no IndexedDB **no exato momento em que o usuário registra no campo** — nunca na hora da sincronização posterior.
+* **Fila de Sincronização Cronológica (FIFO) e Idempotência:**
+  * Cada item salvo localmente recebe um `idempotencyKey` (`crypto.randomUUID()`) e um status individual: `PENDENTE | SINCRONIZANDO | SINCRONIZADO | ERRO`.
+  * Quando o navegador detecta conexão estável (evento `online` ou botão manual `"Enviar agora"`), a rotina envia os itens `PENDENTE` **em ordem cronológica de criação (FIFO)** — garantindo, por exemplo, que uma aplicação suba antes de uma colheita feita depois dela no mesmo talhão.
+  * Após confirmação do servidor (`200`/`201`, ou resposta idempotente para a mesma `idempotencyKey`), o registro é marcado como `SINCRONIZADO` e **a foto armazenada localmente é removida do IndexedDB** (ou registros `SINCRONIZADO` são limpos automaticamente após o prazo configurado) para não lotar a memória de celulares de entrada.
+  * Se algum item falhar por regra de negócio (`400`/`403`/`409`), ele fica marcado como `ERRO` com o motivo visível na tela de Envios para o usuário corrigir, sem travar o envio dos demais itens da fila.
 * **Vocabulário Jurídico (Estatuto da Terra):** Todas as telas e impressões usam **"Demonstrativo de Rateio da Parceria (Acerto a Meia)"** e **"Meeiro / Parceiro"** (nunca "Holerite" ou "Salário").

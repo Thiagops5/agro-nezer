@@ -22,18 +22,11 @@ const Cultura = db.define('Cultura', {
         allowNull: true,
         defaultValue: 'padrao'
     },
-    // os 3 precos por caixa definidos pelo Admin para cada canal de venda
-    precoMercado: {
+    // peso medio de 1 caixa fechada dessa cultura em quilos (usado para converter Kg <-> CX na colheita e devolucao)
+    pesoCaixaKg: {
         type: DataTypes.DECIMAL(10, 2),
-        allowNull: false
-    },
-    precoAtacado: {
-        type: DataTypes.DECIMAL(10, 2),
-        allowNull: false
-    },
-    precoPolpa: {
-        type: DataTypes.DECIMAL(10, 2),
-        allowNull: false
+        allowNull: false,
+        defaultValue: 20.00
     }
 });
 

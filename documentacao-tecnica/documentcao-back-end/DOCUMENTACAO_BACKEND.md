@@ -197,8 +197,8 @@ No `aplicacao.service.js`, tudo roda dentro de `const t = await db.transaction()
 ### 1.2.3. Regra do Acerto a Meia: Prazo de 7 Dias ou Exceção > R$ 10.000,00
 
 No `acerto.service.js`, dentro de `db.transaction()`:
-1. Soma `receitas` (colheitas `APROVADA` com `acertoFinanceiroId: null`) e `descontos` (aplicações com `acertoFinanceiroId: null`).
-2. Calcula `saldoLiquido = receitas - descontos`, `valorAcerto = saldoLiquido * (talhao.percentualMeeiro / 100)` e `valorProdutor = saldoLiquido - valorAcerto`.
+1. Soma `receitas` (colheitas `APROVADA` com `acertoFinanceiroId: null`), `descontosInsumos` (aplicações com `acertoFinanceiroId: null`) e `descontosDevolucoes` (perdas/devoluções registradas em `Devolucao` com `acertoFinanceiroId: null`).
+2. Calcula `saldoLiquido = receitas - descontosInsumos - descontosDevolucoes`, `valorAcerto = saldoLiquido * (talhao.percentualMeeiro / 100)` e `valorProdutor = saldoLiquido - valorAcerto`. Dessa forma, perdas e devoluções pós-venda abatem no líquido e são divididas na proporção da parceria (ex.: 50/50), sem alterar a `Colheita` original.
 3. Busca o `ultimoAcerto` do talhão e calcula `diasPassados`:
    * Se `diasPassados < 7` **E** `valorAcerto <= 10000` -> **Bloqueia (`400 Bad Request`)** com a mensagem: *"O intervalo mínimo entre acertos é de 7 dias. Acertos antecipados só são permitidos quando o valor ultrapassa R$ 10.000,00."*
    * Se `diasPassados >= 7` **OU** `valorAcerto > 10000` -> **Libera o Acerto!**
@@ -215,7 +215,7 @@ Decisões aplicadas diretamente nos `.model.js` para garantir integridade e comp
    * **Por que não `DataTypes.ARRAY`?** Além de só funcionar no PostgreSQL (quebra no SQLite), `ARRAY` serve para guardar *vários itens dentro da mesma célula*, enquanto caixas de seleção (`<select>`) precisam salvar *uma única opção escolhida*.
    * **Onde o `ENUM` resolveu problemas reais do projeto:**
      * **`Usuario.perfil` (`'ADMIN'`, `'MEEIRO'`, `'AJUDANTE'`):** Um `BOOLEAN` (`isAdmin`) não conseguiria distinguir o `MEEIRO` (que vê o financeiro) do `AJUDANTE` (que só lança campo).
-     * **Fluxos e opções fixas:** `Colheita.tipoDestino` (`'MERCADO'`, `'ATACADO'`, `'POLPA'`), `Colheita.statusConferencia` (`'PENDENTE'`, `'APROVADA'`, `'REJEITADA'`), `AcertoFinanceiro.statusPagamento` (`'PENDENTE'`, `'PAGO'`) e `Insumo.statusCadastro` (`'CONFIRMADO'`, `'PENDENTE_CONFIRMACAO'`). Assim, o próprio banco impede gravações inválidas vindas de fora do front-end.
+     * **Fluxos e opções fixas:** `Colheita.unMedida` (`'CX'`, `'KG'`, com padrão `'CX'` e conversão via `cultura.pesoCaixaKg`), `Colheita.statusConferencia` (`'PENDENTE'`, `'APROVADA'`, `'REJEITADA'`), `AcertoFinanceiro.statusPagamento` (`'PENDENTE'`, `'PAGO'`) e `Insumo.statusCadastro` (`'CONFIRMADO'`, `'PENDENTE_CONFIRMACAO'`). Os canais de venda deixam de ser `ENUM` fixo e passam a ser dinâmicos em `DestinoVenda` + `CulturaPreco` (sempre precificados por `precoPorKg`), suportando também o destino `"Outro / Personalizado"` fechado pelo Admin na conferência. Assim, o próprio banco impede gravações inválidas vindas de fora do front-end.
 
 2. **Por que `cpf` e `telefone` são `STRING` (e nunca `DECIMAL` ou `INTEGER`)?**
    * Tipos numéricos apagam **zeros à esquerda** (como CPFs iniciados em `0` ou DDDs como `011`) e impedem armazenar formatação. Como `cpf` é usado no login, ele também recebe `unique: true`.
@@ -227,8 +227,45 @@ Decisões aplicadas diretamente nos `.model.js` para garantir integridade e comp
 4. **Dados espelhados nos Models para funcionar Offline:**
    * Alguns campos ficam salvos direto nas tabelas principais para o celular conseguir operar sem internet usando apenas o cache local (`localStorage`/IndexedDB):
      * `Talhao.carenciaAte` e `Talhao.ultimoInsumoNome`: o app sabe na hora se o talhão está em carência e qual defensivo causou o bloqueio sem precisar consultar o histórico de `Aplicacao`.
-     * `Cultura` (`precoMercado`, `precoAtacado`, `precoPolpa`) e `Insumo` (`unidadeMedida`, `carenciaDias`): permitem calcular estimativas e alertas localmente no campo antes mesmo de sincronizar.
+     * `Cultura` (`pesoCaixaKg`), `DestinoVenda` + `CulturaPreco` (`precoPorKg`) e `Insumo` (`unidadeMedida`, `carenciaDias`): permitem calcular estimativas e alertas localmente no campo antes mesmo de sincronizar.
 
 5. **Segurança / LGPD — `bcrypt` vs. Criptografia Reversível (`config/crypto.js`):**
    * **`senha` (`bcrypt` — Hash irreversível):** Usa `bcrypt.hash(senha, 10)` ao criar/trocar senha e `bcrypt.compare(digitada, hashDoBanco)` no login. O `bcrypt` não tem volta e gera um *salt* diferente a cada execução (o fator `10` fica embutido dentro do próprio hash, por isso o `compare` não precisa recebê-lo). Nunca é descriptografada e nunca sai no `toJSON()`.
    * **`cpf` e `telefone` (`AES-256-CBC` em `config/crypto.js` — Criptografia reversível):** Por serem dados pessoais sensíveis (LGPD) que ainda precisam ser **buscados no login** (`findByCpf`) e **exibidos** no Demonstrativo/contato, não podemos usar `bcrypt`. Usamos criptografia simétrica com chave `CRYPTO_SECRET` do `.env`, permitindo buscar o CPF cifrado no SQLite e descriptografar apenas quando necessário no servidor.
+
+---
+
+<a id="1-2-5-decisoes-devolucao-precos"></a>
+### 1.2.5. Por que decidimos assim? (Guia de Defesa para Banca / Futuro)
+
+Esta seção registra o **porquê** das escolhas de modelagem e o **porquê de termos descartado alternativas** que causariam problemas no campo ou no código:
+
+1. **Por que `Devolucao` é uma entidade separada (em vez de editar `Colheita` ou usar `tipo = 'DEVOLUCAO'` na mesma tabela)?**
+   * **O problema real:** A conferência na câmara fria acontece no dia da colheita, mas perdas por fungo, apodrecimento ou recusa do comprador só aparecem dias depois na entrega.
+   * **Por que não editar a `Colheita` original:** Apagaria o histórico real da câmara fria, geraria desconfiança no meeiro e quebraria a janela de 48h.
+   * **Por que não misturar na mesma tabela `Colheita`:** Exigiria encher o `colheita.service.js` de exceções (`if (tipo !== 'DEVOLUCAO')`) para não disparar carência, foto obrigatória de colheita nem distorcer o volume colhido. Como tabela separada, `Devolucao` fica limpa e entra apenas no cálculo do `AcertoFinanceiro`.
+
+2. **Por que `Devolucao` abate no saldo líquido geral (50/50) em vez de "repor caixas" na próxima colheita?**
+   * **Por que descartamos a reposição automática de caixas:** Se o meeiro colhe `20` caixas em um dia para uma entrega e o sistema descontasse `5` caixas antigas ali dentro (pagando `15`), confundiria o conferente na câmara fria e geraria atrito com o meeiro.
+   * **Por que abater no líquido (50/50):** Mantém toda colheita física 100% fiel ao que entrou no dia (`20` colhidas = `20` conferidas = `20` contabilizadas) e lança as perdas separadamente no Demonstrativo de Rateio (`Receita Bruta − Insumos − Devoluções = Saldo Líquido`). Como o saldo líquido é dividido pela parceria (ex.: 50/50), o prejuízo da perda é repartido igualmente entre produtor e meeiro.
+
+3. **Por que `DestinoVenda` + `CulturaPreco` em `precoPorKg` (com padrão `CX` no lançamento)?**
+   * **Por que saímos das 3 colunas fixas (`precoMercado`, `precoAtacado`, `precoPolpa`):** Sempre que surgisse um novo comprador/canal (como **Cooperativa** ou **Escola**), seria necessário alterar o banco (`ENUM` e colunas) e o código. Com `DestinoVenda` + `CulturaPreco`, o Admin cria quantos canais quiser sem mexer no código.
+   * **Por que o Admin cadastra o preço sempre por `Kg` (`precoPorKg`), mas o padrão do campo continua em Caixa (`CX`):** Padronizar a base em `Kg` evita ambiguidade na tabela de preços, e o campo `cultura.pesoCaixaKg` (padrão `20.00 kg`) converte automaticamente para o valor da caixa (`precoPorKg * pesoCaixaKg`). No dia a dia da roça, o lançamento padrão continua sendo em `CX` (aceitando também `KG` com decimais, mas descartando gramas `g` por não fazer sentido no rateio).
+   * **Por que `"Outro / Personalizado"` não deixa o meeiro digitar R$:** Mantém a regra antifraude e antierro de o meeiro nunca digitar valor financeiro. Ele informa apenas o nome do local e o **Admin preenche e confirma o valor do Kg** na conferência.
+
+4. **Por que Arquitetura em Camadas (`Router → Controller → Service → Model`) em vez de Clean Architecture / DDD ou NestJS?**
+   * Para um MVP de TCC desenvolvido por 1 pessoa, a arquitetura em camadas entrega separação clara de responsabilidades (HTTP no `Controller`, regras e transações no `Service`, schema no `Model`) sem o excesso de interfaces, mappers e boilerplate de Clean Architecture/DDD, mantendo o código pronto para evoluir para repositórios desacoplados no futuro.
+
+5. **Por que Banco Dual-Mode (`PostgreSQL` via `DATABASE_URL` + `SQLite` local)?**
+   * Evita depender de Docker ou internet para programar e testar localmente (`SQLite` zero-configuração), enquanto permite subir em produção na nuvem com `PostgreSQL` (Neon) apenas configurando `DATABASE_URL` no `.env`, sem reescrever queries.
+
+6. **Por que Upload com `Multer` (memória) + `Sharp` (WebP) + `Cloudflare R2` (fallback `uploads/`)?**
+   * **Por que não salvar foto dentro do banco (`BLOB`)?** Deixa o banco pesado, lento para backups e caro no plano gratuito.
+   * **Por que não salvar só em disco local em produção?** Servidores em nuvem gratuitos costumam apagar arquivos locais a cada deploy/reinício. Comprimir para **WebP (`1280px`)** antes de enviar ao R2 economiza dados móveis no campo e espaço no storage.
+
+7. **Por que Alerta Sanitário com Termo de Ciência em vez de bloqueio total da colheita?**
+   * Na rotina agrícola real, pode existir colheita para descarte, amostra ou liberação técnica excepcional. Bloquear 100% travaria o registro real; exigir o **Termo de Ciência** + destacar em vermelho para o Admin garante rastreabilidade, proteção jurídica e controle sanitário sem impedir o registro.
+
+8. **Por que Criptografia Determinística (`AES-256-CBC`) no CPF em vez de `bcrypt`?**
+   * Senha usa `bcrypt` (hash irreversível com *salt* aleatório) porque nunca precisa ser lida de volta nem buscada por igualdade. Já o `cpf` precisa ser **buscado no login** (`findByCpf`) e **exibido** no demonstrativo; com AES-256-CBC determinístico protegemos o dado em repouso (LGPD) mantendo busca e `unique: true` no banco.

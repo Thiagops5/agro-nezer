@@ -3,11 +3,14 @@ const db = require('../config/db');
 
 const Usuario = require('../usuario/usuario.model');
 const Cultura = require('../cultura/cultura.model');
+const DestinoVenda = require('../destino/destino.model');
+const CulturaPreco = require('../cultura/culturaPreco.model');
 const Insumo = require('../insumo/insumo.model');
 const Talhao = require('../talhao/talhao.model');
 const Aplicacao = require('../aplicacao/aplicacao.model');
 const AplicacaoInsumo = require('../aplicacao/aplicacaoInsumo.model');
 const Colheita = require('../colheita/colheita.model');
+const Devolucao = require('../devolucao/devolucao.model');
 const AcertoFinanceiro = require('../acerto/acerto.model');
 const Ocorrencia = require('../ocorrencia/ocorrencia.model');
 const Notificacao = require('../notificacao/notificacao.model');
@@ -89,15 +92,45 @@ Notificacao.belongsTo(Usuario, { foreignKey: 'usuarioId' });
 Usuario.hasMany(refreshToken, { foreignKey: 'usuarioId' });
 refreshToken.belongsTo(Usuario, { foreignKey: 'usuarioId' });
 
+// 11. Precos dinamicos por Cultura e DestinoVenda (ex: Mercado, Atacado, Polpa, Cooperativa, Escola)
+Cultura.hasMany(CulturaPreco, { foreignKey: 'culturaId' });
+CulturaPreco.belongsTo(Cultura, { foreignKey: 'culturaId' });
+
+DestinoVenda.hasMany(CulturaPreco, { foreignKey: 'destinoId' });
+CulturaPreco.belongsTo(DestinoVenda, { foreignKey: 'destinoId' });
+
+// Colheita pode apontar para um DestinoVenda oficial (ou ficar null quando for 'Outro / Personalizado')
+DestinoVenda.hasMany(Colheita, { foreignKey: 'destinoId' });
+Colheita.belongsTo(DestinoVenda, { foreignKey: 'destinoId' });
+
+// 12. Devolucao / Perda Pos-Venda: vinculada a Talhao, Usuario (Meeiro), DestinoVenda, Colheita (opcional) e AcertoFinanceiro
+Talhao.hasMany(Devolucao, { foreignKey: 'talhaoId' });
+Devolucao.belongsTo(Talhao, { foreignKey: 'talhaoId' });
+
+Usuario.hasMany(Devolucao, { foreignKey: 'usuarioId' });
+Devolucao.belongsTo(Usuario, { foreignKey: 'usuarioId' });
+
+DestinoVenda.hasMany(Devolucao, { foreignKey: 'destinoId' });
+Devolucao.belongsTo(DestinoVenda, { foreignKey: 'destinoId' });
+
+Colheita.hasMany(Devolucao, { foreignKey: 'colheitaId' });
+Devolucao.belongsTo(Colheita, { foreignKey: 'colheitaId' });
+
+AcertoFinanceiro.hasMany(Devolucao, { foreignKey: 'acertoFinanceiroId' });
+Devolucao.belongsTo(AcertoFinanceiro, { foreignKey: 'acertoFinanceiroId' });
+
 module.exports = {
     db,
     Usuario,
     Cultura,
+    DestinoVenda,
+    CulturaPreco,
     Insumo,
     Talhao,
     Aplicacao,
     AplicacaoInsumo,
     Colheita,
+    Devolucao,
     AcertoFinanceiro,
     Ocorrencia,
     Notificacao,

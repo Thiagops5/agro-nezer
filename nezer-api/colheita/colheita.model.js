@@ -12,13 +12,19 @@ const Colheita = db.define('Colheita', {
         allowNull: false,
         defaultValue: DataTypes.NOW
     },
-    // aqui usamos ENUM para limitar a caixa de selecao aos 3 destinos oficiais da cultura
-    tipoDestino: {
-        type: DataTypes.ENUM('MERCADO', 'ATACADO', 'POLPA'),
+    // Nome congelado do destino no momento da colheita (ex: 'Mercado', 'Cooperativa' ou nome personalizado)
+    destinoNomeCongelado: {
+        type: DataTypes.STRING,
         allowNull: false
     },
+    // Preenchido apenas quando o meeiro escolhe 'Outro / Personalizado' (aguarda Admin definir o preco por Kg na conferencia)
+    destinoPersonalizadoNome: {
+        type: DataTypes.STRING,
+        allowNull: true
+    },
+    // Padrao sempre por caixa ('CX'), aceitando tambem lancamento em quilos ('KG')
     unMedida: {
-        type: DataTypes.ENUM('CX', 'KG', 'UN'),
+        type: DataTypes.ENUM('CX', 'KG'),
         allowNull: false,
         defaultValue: 'CX'
     },
@@ -26,14 +32,19 @@ const Colheita = db.define('Colheita', {
         type: DataTypes.DECIMAL(10, 2),
         allowNull: false
     },
-    // preco por caixa copiado da Cultura no dia da colheita (o meeiro nao digita valor em R$)
+    // Preco por Kg copiado de CulturaPreco (ou preenchido pelo Admin na conferencia quando personalizado)
+    valorKgFixado: {
+        type: DataTypes.DECIMAL(10, 2),
+        allowNull: true
+    },
+    // Preco equivalente por caixa (valorKgFixado * cultura.pesoCaixaKg) — null ate conferencia se personalizado
     valorCaixaFixado: {
         type: DataTypes.DECIMAL(10, 2),
-        allowNull: false
+        allowNull: true
     },
     valorTotal: {
         type: DataTypes.DECIMAL(10, 2),
-        allowNull: false
+        allowNull: true
     },
     urlFoto: {
         type: DataTypes.STRING(500),
