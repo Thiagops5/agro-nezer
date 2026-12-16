@@ -13,6 +13,7 @@
 - [2.2. Lógicas de Campo (Mobile-First e Offline)](#2-2-logicas-campo)
   - [2.2.1. Alerta Sanitário Reativo no `<select>` e Termo de Ciência Obrigatório](#2-2-1-alerta-sanitario)
   - [2.2.2. Fila Offline (`IndexedDB` + Compressão), Câmera Traseira e GPS](#2-2-2-offline-camera-gps)
+  - [2.2.3. Mapa de Atenção antes de Implementar o Front-end (O que pode falhar vs. O que não é falha)](#2-2-3-mapa-atencao-frontend)
 
 ---
 
@@ -93,3 +94,41 @@ Na tela de **Nova Colheita (`/dashboard/colheitas`)**:
   * Após confirmação do servidor (`200`/`201`, ou resposta idempotente para a mesma `idempotencyKey`), o registro é marcado como `SINCRONIZADO` e **a foto armazenada localmente é removida do IndexedDB** (ou registros `SINCRONIZADO` são limpos automaticamente após o prazo configurado) para não lotar a memória de celulares de entrada.
   * Se algum item falhar por regra de negócio (`400`/`403`/`409`), ele fica marcado como `ERRO` com o motivo visível na tela de Envios para o usuário corrigir, sem travar o envio dos demais itens da fila.
 * **Vocabulário Jurídico (Estatuto da Terra):** Todas as telas e impressões usam **"Demonstrativo de Rateio da Parceria (Acerto a Meia)"** e **"Meeiro / Parceiro"** (nunca "Holerite" ou "Salário").
+
+---
+
+<a id="2-2-3-mapa-atencao-frontend"></a>
+### 2.2.3. Mapa de Atenção antes de Implementar o Front-end (O que pode falhar vs. O que não é falha)
+
+> **Como usar esta seção:** Leia estes pontos **antes** de construir as telas e hooks do `nezer-app`. Eles cobrem falhas reais de uso em celular na roça para você já programar do jeito certo.
+
+#### A. O que PODE FALHAR no Front-end se você não se atentar
+
+1. **Sessão / Token JWT expirando enquanto o meeiro está Offline com itens na fila (sem abrir brecha de segurança!):**
+   * **Nenhuma rota `POST` fica aberta sem token:** Enquanto o celular está sem sinal, ele **não** chama a API — ele apenas grava no `IndexedDB` local do aparelho.
+   * **Quando a internet volta:** Antes de enviar qualquer `POST` da fila, o sincronizador chama `/v1/auth/refresh` para pegar um `accessToken` novo. Se até o `refreshToken` de 7 dias tiver vencido, abre o modal `21 · Sessão expirada` pedindo a senha do usuário, gera um token novo e **só então** dispara os `POST`s da fila autenticados — mantendo 100% da segurança da API e zero perda de dados.
+
+2. **Travamento do formulário quando o GPS demora ou não pega satélite:**
+   * **O risco:** Em dias nublados, fundos de vale ou dentro do barracão metálico, `navigator.geolocation.getCurrentPosition` sem `timeout` pode ficar pendente indefinidamente e impedir o meeiro de salvar.
+   * **Como implementar certo:**
+     * Sempre passe `{ enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }`.
+     * Diferencie **`PERMISSION_DENIED`** (mostrar a tela `20 · Sem permissão de câmera e GPS` ensinando a liberar) de **`TIMEOUT` / `POSITION_UNAVAILABLE`** (permitir salvar com `latitude: null` para não travar a colheita, exibindo na conferência do Admin que o sinal de GPS estava indisponível no momento).
+
+3. **Formulários de Campo: 1 único fluxo em Client Component (`'use client'`) em vez de duplicar com Server Actions:**
+   * **Por que não usar `<form action={serverAction}>` nas telas de campo:** *Server Actions* exigem internet na hora do clique.
+   * **Não precisa criar dois formulários (um online e outro offline):** Em `AplicacaoForm`, `ColheitaForm` e `OcorrenciaForm`, usa-se **um único handler `onSubmit` no cliente**: se `navigator.onLine` estiver ativo, envia direto para a API (e se a rede falhar no meio, cai no `catch` salvando no `IndexedDB`); se estiver sem sinal, salva direto no `IndexedDB`. Já os cadastros online do Painel Admin podem usar *Server Actions* normalmente.
+
+4. **Memória RAM estourando ao abrir a câmera em celulares Android simples:**
+   * **O risco:** Fotos modernas têm `4000x3000px` (~5–8 MB) e em celulares de 2–3 GB de RAM o navegador mobile às vezes recarrega a aba ao voltar do app da câmera!
+   * **Como implementar certo:** Comprima a foto (`1280px` WebP) imediatamente no `onChange` do input de arquivo e salve um rascunho leve dos campos selecionados (`talhaoId`, `destinoId`, `quantidade`) para não perder o preenchimento caso o Android recarregue a página.
+
+5. **Filtro de Destinos Dinâmicos na tela de Colheita:**
+   * **O risco:** Mostrar canais sem preço cadastrado para aquela cultura (gerando colheita com `R$ 0,00`).
+   * **Como implementar certo:** Filtrar no `<select>` apenas os canais de `CulturaPreco` ativos da cultura daquele talhão + a opção `"Outro / Personalizado"`. Se só existir 1 canal oficial ativo, deixá-lo pré-selecionado por padrão.
+
+---
+
+#### B. O que NÃO É FALHA no Front-end (Não precisa complicar)
+
+* **Conflito de edição offline (CRDT / Merge complexo):** Como o meeiro nunca edita colheitas ou aplicações antigas (apenas cria novas, e só o Admin ajusta online na conferência), você não precisa programar resolução de conflito de edição simultânea.
+* **Queda de sinal no meio do envio da fila:** Como cada item tem sua `idempotencyKey` e só sai de `PENDENTE` após resposta `200/201`, se o 3G cair no meio do upload de uma foto, basta manter como `PENDENTE` e reenviar na próxima tentativa sem risco de duplicar.

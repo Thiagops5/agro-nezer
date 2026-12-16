@@ -51,7 +51,7 @@ erDiagram
 | **Usuários** | `GET`, `GET /arquivados`, `POST`, `PUT`, `PATCH /:id/ativo`, `DELETE /v1/usuarios` | Admin \| Meeiro (só Ajudante no `POST`) | Gestão de perfis (`ADMIN`, `MEEIRO`, `AJUDANTE`) e arquivamento seguro. |
 | **Culturas** | `GET /v1/culturas` \| `POST`, `PUT`, `DELETE` | Logado \| Admin | Cadastro de culturas, `icone`, `pesoCaixaKg` e preços por `Kg` em canais dinâmicos (`CulturaPreco`). |
 | **Destinos** | `GET /v1/destinos` \| `POST`, `PUT`, `PATCH /:id/ativo` | Logado \| Admin | Canais dinâmicos de venda (*Mercado, Atacado, Polpa, Cooperativa, Escola*, etc.). |
-| **Insumos** | `GET /v1/insumos` (`/pendentes`, `/esgotados`) \| `POST`, `PUT`, `PATCH /:id/ativo`, `DELETE` | Logado \| Admin | Catálogo, estoque automático, conversão de unidades e confirmação de custo. |
+| **Insumos** | `GET /v1/insumos` (`/pendentes`, `/esgotados`) \| `POST`, `PUT`, `PATCH /:id/ativo`, `PATCH /:id/repor`, `DELETE` | Logado \| Admin | Catálogo, estoque, reposição por fila de Nota Fiscal (`PEPS / FIFO`), conversão de unidades e confirmação retroativa de insumo pendente. |
 | **Talhões** | `GET /v1/talhoes` \| `POST`, `PUT`, `PATCH /:id/desvincular`, `DELETE` | Logado (filtrado) \| Admin | Quadras de plantio, `ajudantes`, desvinculação e status de carência. |
 | **Aplicações** | `GET`, `POST /v1/aplicacoes` | Logado | Registro de aplicação com foto, custo congelado e atualização de carência. |
 | **Colheitas** | `GET`, `POST /v1/colheitas` \| `PATCH /:id/conferir` | Logado \| Admin | Registro (`CX` padrão ou `KG`), Termo de Ciência e conferência (com preço por `Kg` quando `"Outro"`). |

@@ -3,13 +3,16 @@ const { criptografar, descriptografar } = require('../config/crypto');
 // Importamos tudo de ../models porque o delete precisa contar se o usuario tem talhoes, aplicacoes, colheitas, acertos ou ocorrencias vinculados!
 const {
     db,
+    Op,
     Usuario,
     Talhao,
     Aplicacao,
     Colheita,
+    Devolucao,
     AcertoFinanceiro,
     refreshToken
 } = require('../models');
+const { Op: SequelizeOp } = require('sequelize');
 
 // Helper simples para devolver o usuario para a tela sem a senha (o toJSON ja tira) e com cpf/telefone legiveis
 function descriptografarUsuario(usuario) {
@@ -139,20 +142,39 @@ const usuarioService = {
             return descriptografarUsuario(usuario);
         }
 
-        // 1. Trava financeira: nao deixa desativar/arquivar se houver acerto PENDENTE ou lancamentos em aberto
+        // 1. Trava financeira: checa pelo(s) talhao(oes) do MEEIRO (e nao pelo operador que apertou o botao no celular,
+        // pois um AJUDANTE ou ADMIN pode ter lancado colheita/aplicacao no talhao do meeiro!)
         const acertoPendente = await AcertoFinanceiro.count({
             where: { usuarioId: id, statusPagamento: 'PENDENTE' }
         });
-        const colheitaEmAberto = await Colheita.count({
-            where: { usuarioId: id, acertoFinanceiroId: null }
-        });
-        const aplicacaoEmAberto = await Aplicacao.count({
-            where: { usuarioId: id, acertoFinanceiroId: null }
-        });
 
-        if (acertoPendente > 0 || colheitaEmAberto > 0 || aplicacaoEmAberto > 0) {
+        let lancamentosEmAberto = 0;
+        if (usuario.perfil === 'MEEIRO') {
+            const talhoesDoMeeiro = await Talhao.findAll({
+                where: { usuarioId: id },
+                attributes: ['id']
+            });
+            const talhaoIds = talhoesDoMeeiro.map((t) => t.id);
+
+            if (talhaoIds.length > 0) {
+                const [colheitasAbertas, aplicacoesAbertas, devolucoesAbertas] = await Promise.all([
+                    Colheita.count({
+                        where: {
+                            talhaoId: talhaoIds,
+                            acertoFinanceiroId: null,
+                            statusConferencia: { [SequelizeOp.ne]: 'REJEITADA' }
+                        }
+                    }),
+                    Aplicacao.count({ where: { talhaoId: talhaoIds, acertoFinanceiroId: null } }),
+                    Devolucao.count({ where: { talhaoId: talhaoIds, acertoFinanceiroId: null } })
+                ]);
+                lancamentosEmAberto = colheitasAbertas + aplicacoesAbertas + devolucoesAbertas;
+            }
+        }
+
+        if (acertoPendente > 0 || lancamentosEmAberto > 0) {
             throw new Error(
-                'Não foi possível arquivar este usuário pois possui acertos pendentes ou lançamentos em aberto.'
+                'Não foi possível arquivar este usuário pois possui acertos pendentes ou lançamentos em aberto nos seus talhões.'
             );
         }
 

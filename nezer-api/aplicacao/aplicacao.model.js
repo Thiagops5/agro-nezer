@@ -35,6 +35,11 @@ const Aplicacao = db.define('Aplicacao', {
         type: DataTypes.ENUM('REGISTRADA', 'PENDENTE_INSUMO'),
         allowNull: false,
         defaultValue: 'REGISTRADA'
+    },
+    idempotencyKey: {
+    type: DataTypes.STRING(100),
+    allowNull: true,
+    unique: true
     }
 });
 

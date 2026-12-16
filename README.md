@@ -23,7 +23,9 @@ Toda a documentação do projeto foi organizada de forma compacta em **1 arquivo
 * 🗄️ **[5. Arquitetura de Dados (DER), Rotas da API e Glossário](./documentacao-tecnica/arquitetura-e-extras/ARQUITETURA_E_EXTRAS.md)**
   * *Diagrama DER em Mermaid, catálogo completo de rotas `/v1/*`, diagrama de sequência e glossário agronômico/jurídico.*
 * 🎨 **[6. Design, Identidade Visual, Marca e Guia de Componentes](./documentacao-tecnica/design-e-marca/DESIGN_E_MARCA.md)**
-  * *Brief oficial do Agro Nezer, guia rápido da marca (Verde Nezer / Goiaba, DM Sans), aplicações (app, site e caixas), guia de componentes, notificações e telas conceituais iniciais.*
+  * *Brief oficial do Agro Nezer, guia rápido da marca (Verde Nezer / Goiaba, DM Sans), tema noturno Carvão (WCAG), guia de componentes e 43 telas.*
+* 🧮 **[7. Documentação Matemática e Contábil](./documentacao-tecnica/documentacao-matematica/DOCUMENTACAO_MATEMATICA.md)**
+  * *Todas as fórmulas e lógicas contábeis da API (conversões `L/ml`, `t/Kg/g`, `CX/KG`, custo congelado, fila de estoque por Nota Fiscal `PEPS / FIFO` vs. Custo Médio Ponderado, prazos de carência/48h, rateio 50/50 e regra do centavo exato).*
 
 ---
 
@@ -37,7 +39,8 @@ nezer/
 │   ├── requisitos/REQUISITOS.md
 │   ├── diagramas-casos-de-uso/README.md
 │   ├── arquitetura-e-extras/ARQUITETURA_E_EXTRAS.md
-│   └── design-e-marca/DESIGN_E_MARCA.md
+│   ├── design-e-marca/DESIGN_E_MARCA.md
+│   └── documentacao-matematica/DOCUMENTACAO_MATEMATICA.md
 ├── nezer-api/                # Back-end REST API (Node.js, Express, Sequelize, SQLite, JWT, Multer)
 ├── nezer-app/                # Front-end Web Mobile-First (Next.js App Router, TypeScript, Tailwind)
 └── README.md

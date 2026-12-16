@@ -113,8 +113,6 @@ Devolucao.belongsTo(Usuario, { foreignKey: 'usuarioId' });
 DestinoVenda.hasMany(Devolucao, { foreignKey: 'destinoId' });
 Devolucao.belongsTo(DestinoVenda, { foreignKey: 'destinoId' });
 
-Colheita.hasMany(Devolucao, { foreignKey: 'colheitaId' });
-Devolucao.belongsTo(Colheita, { foreignKey: 'colheitaId' });
 
 AcertoFinanceiro.hasMany(Devolucao, { foreignKey: 'acertoFinanceiroId' });
 Devolucao.belongsTo(AcertoFinanceiro, { foreignKey: 'acertoFinanceiroId' });

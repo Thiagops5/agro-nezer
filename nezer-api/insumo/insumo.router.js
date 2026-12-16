@@ -14,6 +14,7 @@ router.get('/:id', authMiddleware.verifyToken, insumoController.findById);
 router.post('/', authMiddleware.verifyToken, authMiddleware.verifyAdmin, insumoController.create);
 router.put('/:id', authMiddleware.verifyToken, authMiddleware.verifyAdmin, insumoController.update);
 router.patch('/:id/ativo', authMiddleware.verifyToken, authMiddleware.verifyAdmin, insumoController.toggleAtivo);
+router.patch('/:id/repor', authMiddleware.verifyToken, authMiddleware.verifyAdmin, insumoController.reporEstoque);
 router.delete('/:id', authMiddleware.verifyToken, authMiddleware.verifyAdmin, insumoController.delete);
 
 module.exports = router;

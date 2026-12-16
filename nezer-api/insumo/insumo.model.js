@@ -13,9 +13,9 @@ const Insumo = db.define('Insumo', {
         unique: true
     },
     tipoInsumo: {
-        type: DataTypes.ENUM('DEFENSIVO', 'FERTILIZANTE', 'BIOLOGICO', 'OUTRO'),
-        allowNull: false,
-        defaultValue: 'DEFENSIVO'
+    type: DataTypes.ENUM('DEFENSIVO', 'FERTILIZANTE', 'BIOLOGICO', 'SEMENTE_MUDA', 'OUTRO'),
+    allowNull: false,
+    defaultValue: 'DEFENSIVO'
     },
     unidadeMedida: {
         type: DataTypes.ENUM('L', 'ml', 'Kg', 'g', 't', 'un'),

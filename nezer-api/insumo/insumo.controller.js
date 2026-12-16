@@ -84,6 +84,18 @@ const insumoController = {
     }
   },
 
+  async reporEstoque(req, res) {
+    try {
+      const updatedInsumo = await insumoService.reporEstoque(req.params.id, req.body);
+      res.status(200).json(updatedInsumo);
+    } catch (error) {
+      if (error.message.includes('não encontrado')) {
+        return res.status(404).json({ error: error.message });
+      }
+      res.status(400).json({ error: error.message });
+    }
+  },
+
 
   async delete(req, res) {
     try {

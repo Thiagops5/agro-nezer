@@ -20,6 +20,8 @@
   - [1.2.2. Prevalência da Maior Carência e Custo Congelado (`db.transaction`)](#1-2-2-carencia-custo)
   - [1.2.3. Regra do Acerto a Meia: Prazo de 7 Dias ou Exceção > R$ 10.000,00](#1-2-3-acerto-7-dias)
   - [1.2.4. Decisões de Tipagem no Banco (`ENUM`, `STRING` e `DECIMAL`)](#1-2-4-tipagem-banco)
+  - [1.2.5. Por que decidimos assim? (Guia de Defesa para Banca / Futuro)](#1-2-5-decisoes-devolucao-precos)
+  - [1.2.6. Mapa de Atenção antes de Implementar o Back-end (O que pode falhar vs. O que não é falha)](#1-2-6-mapa-atencao-backend)
 
 ---
 
@@ -196,9 +198,11 @@ No `aplicacao.service.js`, tudo roda dentro de `const t = await db.transaction()
 <a id="1-2-3-acerto-7-dias"></a>
 ### 1.2.3. Regra do Acerto a Meia: Prazo de 7 Dias ou Exceção > R$ 10.000,00
 
-No `acerto.service.js`, dentro de `db.transaction()`:
-1. Soma `receitas` (colheitas `APROVADA` com `acertoFinanceiroId: null`), `descontosInsumos` (aplicações com `acertoFinanceiroId: null`) e `descontosDevolucoes` (perdas/devoluções registradas em `Devolucao` com `acertoFinanceiroId: null`).
-2. Calcula `saldoLiquido = receitas - descontosInsumos - descontosDevolucoes`, `valorAcerto = saldoLiquido * (talhao.percentualMeeiro / 100)` e `valorProdutor = saldoLiquido - valorAcerto`. Dessa forma, perdas e devoluções pós-venda abatem no líquido e são divididas na proporção da parceria (ex.: 50/50), sem alterar a `Colheita` original.
+No `acerto.service.js`, dentro de `db.transaction()` (somente para talhões com meeiro vinculado `talhao.usuarioId !== null`, filtrando os lançamentos pelo `talhaoId` para incluir registros feitos também por `AJUDANTE` ou `ADMIN`):
+1. Verifica se não há aplicações pendentes (`status: 'PENDENTE_INSUMO'`) naquele talhão. Caso existam colheitas `PENDENTE`, elas **não bloqueiam** o acerto — apenas ficam de fora deste fechamento (com aviso prévio ao Admin na interface) e entram no próximo acerto após aprovadas.
+2. Soma `receitas` (colheitas `APROVADA` do talhão com `acertoFinanceiroId: null`), `descontosInsumos` (aplicações do talhão com `acertoFinanceiroId: null`) e `descontosDevolucoes` (`Devolucao` do talhão com `acertoFinanceiroId: null`).
+3. Calcula `descontos = descontosInsumos + descontosDevolucoes` e `saldoLiquido = receitas - descontos`. Se `saldoLiquido <= 0` (ex.: início de safra só com custos de adubação/defensivos), **bloqueia o fechamento** mantendo os custos acumulados em aberto para abater nas próximas colheitas.
+4. Calcula `valorAcerto = saldoLiquido * (talhao.percentualMeeiro / 100)` e `valorProdutor = saldoLiquido - valorAcerto`. Dessa forma, perdas e devoluções pós-venda abatem no líquido e são divididas na proporção da parceria (ex.: 50/50), sem alterar a `Colheita` original.
 3. Busca o `ultimoAcerto` do talhão e calcula `diasPassados`:
    * Se `diasPassados < 7` **E** `valorAcerto <= 10000` -> **Bloqueia (`400 Bad Request`)** com a mensagem: *"O intervalo mínimo entre acertos é de 7 dias. Acertos antecipados só são permitidos quando o valor ultrapassa R$ 10.000,00."*
    * Se `diasPassados >= 7` **OU** `valorAcerto > 10000` -> **Libera o Acerto!**
@@ -269,3 +273,50 @@ Esta seção registra o **porquê** das escolhas de modelagem e o **porquê de t
 
 8. **Por que Criptografia Determinística (`AES-256-CBC`) no CPF em vez de `bcrypt`?**
    * Senha usa `bcrypt` (hash irreversível com *salt* aleatório) porque nunca precisa ser lida de volta nem buscada por igualdade. Já o `cpf` precisa ser **buscado no login** (`findByCpf`) e **exibido** no demonstrativo; com AES-256-CBC determinístico protegemos o dado em repouso (LGPD) mantendo busca e `unique: true` no banco.
+
+9. **Blindagens extras contra Furos de Regra de Negócio:**
+   * **Confirmação retroativa de Insumo Personalizado (`insumo.service.js`):** Ao confirmar um insumo `PENDENTE_CONFIRMACAO`, uma transação recalcula automaticamente o `custoItem` e a carência das aplicações que estavam em `PENDENTE_INSUMO`, destravando o `Talhao` para o próximo acerto e notificando o meeiro.
+   * **Fila por Nota Fiscal / Lote (`PEPS / FIFO`) na reposição de estoque (`PATCH /v1/insumos/:id/repor`):** Se o Admin compra mais insumo antes de o galão anterior zerar, o meeiro continua vendo 1 única opção unificada na tela, mas o consumo esgota primeiro o resto do lote antigo pelo preço da nota antiga e depois aplica 100% o preço exato da Nota Fiscal nova — evitando o efeito "ninho de gato" do Custo Médio Ponderado, que distorce o preço unitário em relação à nota física na mesa.
+   * **Titularidade financeira pelo `talhaoId` e trava na troca de Meeiro (`409 Conflict`):** Como `AJUDANTE` e `ADMIN` também lançam aplicações/colheitas no talhão, o dono financeiro dos lançamentos é sempre o `MEEIRO` responsável pelo `Talhao` (`talhao.usuarioId`). Por isso, o sistema bloqueia (`409`) trocar ou desvincular o meeiro responsável de um talhão enquanto houver lançamentos em aberto (`acertoFinanceiroId = null`), evitando que receitas/despesas de um meeiro migrem para outro.
+   * **Trava de Saldo Negativo (`saldoLiquido <= 0`):** Em meses de plantio/tratamento sem colheita suficiente, impede gerar "pagamento negativo" e mantém os custos em aberto acumulando para abater nas colheitas seguintes.
+
+---
+
+<a id="1-2-6-mapa-atencao-backend"></a>
+### 1.2.6. Mapa de Atenção antes de Implementar o Back-end (O que pode falhar vs. O que não é falha)
+
+> **Como usar esta seção:** Leia estes pontos **antes** de programar os módulos restantes (`colheita/`, `acerto/`, `devolucao/`, `destino/`, `ocorrencia/` e `relatorio/`). Nenhum código novo foi gerado para eles ainda — esta lista existe para você enxergar as armadilhas antes de escrever!
+
+#### A. O que PODE FALHAR se você não tratar na hora de programar
+
+1. **`acerto.service.js` — Colheitas `PENDENTE` no momento do Acerto (`RN05` e `RN17`):**
+   * **A regra real do campo:** É comum o meeiro colher no mesmo dia em que o Admin vai fechar o acerto das colheitas anteriores já confirmadas. Por isso, colheitas `PENDENTE` **não bloqueiam** o fechamento do acerto, mas **nunca entram** na soma (nem contam para destravar a regra de `> R$ 10.000,00`, evitando que um erro de digitação de `100` caixas em vez de `10` libere ou infle o acerto!).
+   * **Como implementar quando codar:** O endpoint/tela informa quantas colheitas `PENDENTE` existem no talhão com o aviso *"Existem X colheitas pendentes que não entrarão neste acerto"*, fechando apenas as `APROVADA`. Enquanto uma colheita ainda estiver `PENDENTE` (ou na fila offline), o autor ou o Admin também pode excluí-la caso tenha sido lançada errada.
+
+2. **`colheita.service.js` + `cultura/` — Preço mudando no servidor enquanto a colheita estava Offline (`RN18`):**
+   * **O risco:** Meeiro colhe na sexta offline (`R$ 4,00/kg`). No sábado o Admin muda o preço para `R$ 3,00/kg`. Na segunda o celular sincroniza. Se o `colheita.service.js` buscar apenas `{ ativo: true }` sobrescrito, a colheita de sexta recebe o preço errado de sábado.
+   * **Como evitar quando codar:** Em `CulturaPreco`, ao mudar preço, desative/mantenha o anterior e crie nova linha com `valeAPartirDe`; no `colheita.service.js`, busque o preço onde `valeAPartirDe <= dataColheita` ordenado por `valeAPartirDe DESC`.
+
+3. **`aplicacao.service.js` + Sincronização Offline — Estoque insuficiente no sistema para veneno JÁ aplicado na planta:**
+   * **O risco:** Dois meeiros sem internet usam o galão do barracão (ou o Admin demorou para lançar a Nota Fiscal de compra no sistema). Quando o celular sincroniza horas depois, `Estoque insuficiente` barra a aplicação — mas **o defensivo já foi pulverizado na roça** e o talhão ficaria sem o alerta de carência!
+   * **Como tratar:** Ou orientar no fluxo de `Envios (ERRO)` que o Admin reponha o estoque (`PATCH /v1/insumos/:id/repor`) para o meeiro tocar em *"Tentar novamente"*, ou evoluir futuramente para um status `PENDENTE_ESTOQUE` que já aplica a carência sanitária imediatamente no talhão.
+
+4. **`devolucao.service.js` — Associação ao Meeiro/Talhão e Entrada no Próximo Acerto (`RN19`):**
+   * **Por que não amarrar a uma `colheitaId` obrigatória:** Na entrega, caixas podem vir misturadas ou a colheita original já ter sido paga via PIX. Nunca se reabre acerto `PAGO` nem se pede devolução de PIX.
+   * **Como implementar quando codar:** Associar a `Devolucao` ao **Meeiro (`usuarioId`) e Talhão** (deixando o campo `observacao` livre para anotar qual entrega/dia gerou a devolução) com `acertoFinanceiroId: null`, entrando automaticamente como desconto no **próximo** acerto financeiro.
+
+5. **`talhao.service.js` e `ocorrencia.service.js` — Troca de Cultura pelo Admin e Aprovação/Recusa de Sugestão de Insumo:**
+   * **Troca de Cultura liberada para o Admin:** Se uma lavoura der perda por doença ou encerrar ciclo antes do prazo do acerto, o **Admin** pode trocar a `culturaId` do talhão sem bloqueio (pois as colheitas anteriores já guardam seus preços e pesos congelados em `Colheita`).
+   * **Sugestão de Insumo em Pragas (`RF16`):** No módulo `ocorrencia/`, lembrar de permitir ao Admin tanto **aprovar** (comprando/disponibilizando o insumo) quanto **negar/recusar** a sugestão do meeiro com justificativa em `observacaoAdmin`, disparando notificação ao meeiro.
+
+6. **Validação de Data do Relógio do Celular ("efeito Subway Surfers" — `dataColheita` / `dataAplicacao`):**
+   * **O risco:** Usuário adiantar o relógio do celular offline para tentar registrar colheita fingindo que a data de carência já passou.
+   * **Como implementar quando codar:** Todas as travas críticas (como verificar carência ativa e validar se a data está no futuro) devem sempre comparar contra a **data/hora real do servidor** na sincronização, rejeitando datas futuras em relação ao servidor e recalculando `emCarencia` pelo banco.
+
+---
+
+#### B. O que NÃO É FALHA (Não precisa perder tempo se preocupando no MVP)
+
+* **Diferença de 1 centavo na divisão 50/50 (ex.: `R$ 10,01`):** Ao calcular `valorAcerto = Number((saldoLiquido * percentual / 100).toFixed(2))` e `valorProdutor = Number((saldoLiquido - valorAcerto).toFixed(2))`, a soma dos dois bate 100% com o `saldoLiquido` sem sumir nem criar centavos.
+* **Escalabilidade para milhares de requisições por segundo:** A rotina de uma propriedade rural tem dezenas de registros por dia. O uso correto de `db.transaction()` no Sequelize já garante consistência sem precisar de filas RabbitMQ/Kafka ou Redis no MVP.
+* **Exclusão de registros antigos:** Como você já usa travas `409 Conflict` e `ativo = false` (arquivamento), não há risco de `CASCADE DELETE` apagar histórico financeiro acidentalmente.

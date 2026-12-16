@@ -1,9 +1,48 @@
+const { Op } = require('sequelize');
 // Importamos os models com letra maiuscula la do nosso models/index.js
-const { Talhao, Cultura, Usuario, Aplicacao, Colheita, AcertoFinanceiro } = require('../models');
+const {
+    Talhao,
+    Cultura,
+    Usuario,
+    Aplicacao,
+    Colheita,
+    Devolucao,
+    Ocorrencia,
+    AcertoFinanceiro
+} = require('../models');
+
+function validarPercentualMeeiro(percentual) {
+    if (percentual === undefined || percentual === null) return;
+    const valor = Number(percentual);
+    if (Number.isNaN(valor) || valor <= 0 || valor > 100) {
+        throw new Error('O percentual do meeiro deve ser maior que 0 e no máximo 100%.');
+    }
+}
+
+async function garantirSemLancamentosEmAbertoNoTalhao(talhaoId) {
+    const [aplicacoes, colheitas, devolucoes] = await Promise.all([
+        Aplicacao.count({ where: { talhaoId, acertoFinanceiroId: null } }),
+        Colheita.count({
+            where: {
+                talhaoId,
+                acertoFinanceiroId: null,
+                statusConferencia: { [Op.ne]: 'REJEITADA' }
+            }
+        }),
+        Devolucao.count({ where: { talhaoId, acertoFinanceiroId: null } })
+    ]);
+
+    if (aplicacoes > 0 || colheitas > 0 || devolucoes > 0) {
+        throw new Error(
+            'Não é possível trocar ou desvincular o meeiro responsável pois este talhão possui lançamentos em aberto (feche o Acerto a Meia antes).'
+        );
+    }
+}
 
 const talhaoService = {
     create: async (talhaoData) => {
         try {
+            validarPercentualMeeiro(talhaoData.percentualMeeiro);
             const newTalhao = await Talhao.create(talhaoData);
 
             // se o admin mandou uma lista de ids de meeiros ajudantes, faz a ligacao N:M na tabela intermediaria
@@ -75,6 +114,17 @@ const talhaoService = {
         const talhao = await Talhao.findByPk(id);
         if (!talhao) throw new Error('Talhão não encontrado');
 
+        validarPercentualMeeiro(talhaoData.percentualMeeiro);
+
+        // Se estiver trocando ou removendo o meeiro responsavel atual, exige fechar os lancamentos em aberto primeiro
+        if (
+            talhao.usuarioId &&
+            talhaoData.usuarioId !== undefined &&
+            Number(talhaoData.usuarioId || 0) !== Number(talhao.usuarioId)
+        ) {
+            await garantirSemLancamentosEmAbertoNoTalhao(id);
+        }
+
         await talhao.update(talhaoData);
 
         // atualiza os meeiros ajudantes vinculados ao talhao se o array vier no body
@@ -91,6 +141,9 @@ const talhaoService = {
         if (!talhao) throw new Error('Talhão não encontrado');
 
         if (!usuarioId || talhao.usuarioId === Number(usuarioId)) {
+            if (talhao.usuarioId) {
+                await garantirSemLancamentosEmAbertoNoTalhao(id);
+            }
             await talhao.update({ usuarioId: null });
         }
         if (usuarioId) {
@@ -110,13 +163,17 @@ const talhaoService = {
             throw new Error('Não foi possível excluir talhão pois possui registros vinculados (meeiro responsável ou ajudantes ativos neste talhão).');
         }
 
-        // 2. Verifica se ja existem aplicacoes, colheitas ou acertos registrados neste talhao
-        const aplicacaoCount = await Aplicacao.count({ where: { talhaoId: id } });
-        const colheitaCount = await Colheita.count({ where: { talhaoId: id } });
-        const acertoCount = await AcertoFinanceiro.count({ where: { talhaoId: id } });
+        // 2. Verifica se ja existem aplicacoes, colheitas, devolucoes, ocorrencias ou acertos registrados neste talhao
+        const [aplicacaoCount, colheitaCount, devolucaoCount, ocorrenciaCount, acertoCount] = await Promise.all([
+            Aplicacao.count({ where: { talhaoId: id } }),
+            Colheita.count({ where: { talhaoId: id } }),
+            Devolucao.count({ where: { talhaoId: id } }),
+            Ocorrencia.count({ where: { talhaoId: id } }),
+            AcertoFinanceiro.count({ where: { talhaoId: id } })
+        ]);
 
-        if (aplicacaoCount > 0 || colheitaCount > 0 || acertoCount > 0) {
-            throw new Error('Não foi possível excluir talhão pois possui registros vinculados (aplicações, colheitas ou acertos).');
+        if (aplicacaoCount > 0 || colheitaCount > 0 || devolucaoCount > 0 || ocorrenciaCount > 0 || acertoCount > 0) {
+            throw new Error('Não foi possível excluir talhão pois possui registros vinculados (aplicações, colheitas, devoluções, ocorrências ou acertos).');
         }
 
         await talhao.destroy();

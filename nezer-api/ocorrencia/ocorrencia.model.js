@@ -27,7 +27,7 @@ const Ocorrencia = db.define('Ocorrencia', {
         allowNull: true
     },
     status: {
-        type: DataTypes.ENUM('ABERTA', 'INSUMO_SOLICITADO', 'INSUMO_DISPONIVEL', 'RESOLVIDA'),
+        type: DataTypes.ENUM('ABERTA', 'INSUMO_SOLICITADO', 'INSUMO_DISPONIVEL', 'RECUSADA', 'RESOLVIDA'),
         allowNull: false,
         defaultValue: 'ABERTA'
     },

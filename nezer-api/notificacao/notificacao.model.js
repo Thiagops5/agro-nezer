@@ -13,10 +13,12 @@ const Notificacao = db.define('Notificacao', {
             'COLHEITA_APROVADA',
             'COLHEITA_AJUSTADA',
             'COLHEITA_REJEITADA',
-            'INSUMO_DISPONIVEL',
-            'INSUMO_CONFIRMADO',
             'ACERTO_GERADO',
             'ACERTO_PAGO',
+            'DEVOLUCAO_REGISTRADA',
+            'INSUMO_DISPONIVEL',
+            'PEDIDO_INSUMO_RECUSADO',
+            'INSUMO_CONFIRMADO',
             // Notificacoes para o Administrador
             'COLHEITA_REGISTRADA',
             'APLICACAO_REGISTRADA',
@@ -41,7 +43,7 @@ const Notificacao = db.define('Notificacao', {
     },
     // identifica qual entidade gerou a notificacao para o front-end abrir direto no clique
     referenciaTipo: {
-        type: DataTypes.ENUM('COLHEITA', 'APLICACAO', 'OCORRENCIA', 'ACERTO', 'INSUMO', 'USUARIO'),
+        type: DataTypes.ENUM('COLHEITA', 'APLICACAO', 'OCORRENCIA', 'ACERTO', 'INSUMO', 'USUARIO', 'DEVOLUCAO'),
         allowNull: true
     },
     referenciaId: {

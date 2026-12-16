@@ -26,6 +26,9 @@ const aplicacaoService = {
             if (!talhao) {
                 throw new Error('Talhão não encontrado.');
             }
+            if (!talhao.ativo) {
+                throw new Error('Este talhão está desativado e não aceita novos lançamentos.');
+            }
 
             if (usuarioLogado.perfil === 'MEEIRO' && talhao.usuarioId !== usuarioLogado.id) {
                 throw new Error('Acesso negado: este talhão pertence a outro meeiro.');

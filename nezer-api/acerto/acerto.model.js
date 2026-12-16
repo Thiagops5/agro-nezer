@@ -19,6 +19,18 @@ const AcertoFinanceiro = db.define('AcertoFinanceiro', {
         defaultValue: 0
     },
     // soma de todas as aplicacoes de insumos que ainda estavam em aberto
+    descontosInsumos: {
+        type: DataTypes.DECIMAL(10, 2),
+        allowNull: false,
+        defaultValue: 0
+    },
+    // soma de todas as perdas/devolucoes pos-venda (Devolucao) em aberto
+    descontosDevolucoes: {
+        type: DataTypes.DECIMAL(10, 2),
+        allowNull: false,
+        defaultValue: 0
+    },
+    // total de descontos (descontosInsumos + descontosDevolucoes)
     descontos: {
         type: DataTypes.DECIMAL(10, 2),
         allowNull: false,

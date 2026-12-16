@@ -39,6 +39,9 @@ const talhaoController = {
             const updatedTalhao = await talhaoService.update(req.params.id, req.body);
             res.json(updatedTalhao);
         } catch (error) {
+            if (error.message.includes('lançamentos em aberto')) {
+                return res.status(409).json({ error: error.message });
+            }
             if (error.message.includes('não encontrado')) {
                 return res.status(404).json({ error: error.message });
             }
@@ -52,6 +55,9 @@ const talhaoController = {
             const talhao = await talhaoService.desvincularMeeiro(req.params.id, usuarioId);
             res.json(talhao);
         } catch (error) {
+            if (error.message.includes('lançamentos em aberto')) {
+                return res.status(409).json({ error: error.message });
+            }
             if (error.message.includes('não encontrado')) {
                 return res.status(404).json({ error: error.message });
             }
@@ -74,8 +80,5 @@ const talhaoController = {
         }
     }
 };
-
-module.exports = talhaoController;
-
 
 module.exports = talhaoController;
